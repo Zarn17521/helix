@@ -43,16 +43,15 @@ final class HelixRAMDonorClient: ObservableObject {
             return
         }
 
-        if snapshot.processID <= 0 || (kill(snapshot.processID, 0) != 0 && errno == ESRCH) {
+        let poolURL = directory.appendingPathComponent(snapshot.poolFile)
+        guard FileManager.default.fileExists(atPath: poolURL.path) else {
             isConnected = false
             isMapped = false
             allocatedMB = 0
             providerPID = snapshot.processID
-            statusText = "Provider process unavailable"
+            statusText = "Shared pool file unavailable"
             return
         }
-
-        let poolURL = directory.appendingPathComponent(snapshot.poolFile)
         let descriptor = open(poolURL.path, O_RDWR)
         guard descriptor >= 0 else {
             isConnected = true
