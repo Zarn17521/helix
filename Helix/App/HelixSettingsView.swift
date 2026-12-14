@@ -56,6 +56,7 @@ struct HelixSettingsView: View {
     
     @State private var showTweaks = false
     @State private var showAdvanced = false
+    @State private var showRAMDonor = false
     @ObservedObject private var health = HelixHealth.shared
     @State private var expiryReminders = HelixSigning.remindersOn
     @State private var autoGroups = HelixCategories.enabled
@@ -98,6 +99,11 @@ struct HelixSettingsView: View {
                     HelixSettingsRow(icon: "bolt.fill", tint: .yellow, title: "JIT",
                                      detail: HelixVPNStatus.shared.settingsDetail) { sharedModel.panel = .jit }
                     HelixSettingsRow(icon: "memorychip.fill", tint: .blue, title: String(localized: "Device and memory")) { sharedModel.panel = .device }
+                    HelixSettingsRow(icon: "memorychip", tint: .cyan, title: "RAM Donor",
+                                     detail: "SideStore shared pool") { showRAMDonor = true }
+                        .sheet(isPresented: $showRAMDonor) {
+                            NavigationView { HelixRAMDonorSettingsView() }
+                        }
                     HelixSettingsRow(icon: "battery.75percent", tint: .green, title: String(localized: "Usage")) { sharedModel.panel = .usage }
                 } header: {
                     HelixSettingsHeaderText(String(localized: "Games"))
