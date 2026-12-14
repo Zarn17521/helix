@@ -121,9 +121,10 @@ static NSString *helixRAMDonorStatusText(void) {
     if (!data) return nil;
     NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![state isKindOfClass:NSDictionary.class] || ![state[@"enabled"] boolValue]) return nil;
-    pid_t pid = [state[@"processID"] intValue];
-    if (pid <= 0 || (kill(pid, 0) != 0 && errno == ESRCH)) return nil;
     NSInteger sizeMB = [state[@"allocatedMB"] integerValue];
+    NSString *poolFile = [state[@"poolFile"] isKindOfClass:NSString.class] ? state[@"poolFile"] : @"pool.bin";
+    NSString *poolPath = [lcAppGroupPath stringByAppendingPathComponent:[@"RAMDonor" stringByAppendingPathComponent:poolFile]];
+    if (![NSFileManager.defaultManager fileExistsAtPath:poolPath]) return nil;
     if (sizeMB <= 0) return nil;
     return [NSString stringWithFormat:@"RAM Donor · %ld MB shared pool", (long)sizeMB];
 }
