@@ -21,3 +21,8 @@ void HelixDropStaleLaunchRequest(NSString * __strong *selectedApp, NSString * __
 
 /// Records play time, battery, heat and how the session ended, for the Home Screen widget and stats.
 void HelixStartUsageRecorder(NSString *appKey);
+
+/// Shared RAM Donor mapping for compatible guest allocators. The pool is file-backed and
+/// must be used explicitly; it does not replace malloc or increase the device's physical RAM.
+void *HelixRAMDonorPoolBase(void);
+size_t HelixRAMDonorPoolSize(void);
