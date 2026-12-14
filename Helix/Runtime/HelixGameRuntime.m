@@ -17,6 +17,7 @@
 #import "../../LiveContainer/FoundationPrivate.h"
 #import "LCSharedUtils+Helix.h"
 #import "HelixGameBar.h"
+#include <errno.h>
 #import "HelixPlayTogetherCore.h"
 #import "../../LiveContainer/UIKitPrivate.h"
 #import "../../LiveContainer/utils.h"
@@ -109,6 +110,22 @@ static NSString *helixGameName(void) {
 static void helixShowJITBubble(void) {
     NSString *name = helixGameName();
     helixShowPill(name.length ? [NSString stringWithFormat:@"%@ · JIT on", name] : @"JIT on", @"bolt.fill", UIColor.systemYellowColor);
+}
+
+// Read-only status toast for the SideStore shared pool. This does not claim that the guest
+// allocator is using the mapped pages; it only confirms that the provider pool is reachable.
+static NSString *helixRAMDonorStatusText(void) {
+    if (!lcAppGroupPath.length) return nil;
+    NSString *statePath = [lcAppGroupPath stringByAppendingPathComponent:@"RAMDonor/provider.json"];
+    NSData *data = [NSData dataWithContentsOfFile:statePath];
+    if (!data) return nil;
+    NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![state isKindOfClass:NSDictionary.class] || ![state[@"enabled"] boolValue]) return nil;
+    pid_t pid = [state[@"processID"] intValue];
+    if (pid <= 0 || (kill(pid, 0) != 0 && errno == ESRCH)) return nil;
+    NSInteger sizeMB = [state[@"allocatedMB"] integerValue];
+    if (sizeMB <= 0) return nil;
+    return [NSString stringWithFormat:@"RAM Donor · %ld MB shared pool", (long)sizeMB];
 }
 
 
@@ -1002,6 +1019,12 @@ NSString *HelixGameWillStart(NSString *selectedApp, NSString *selectedContainer,
     helixStartPerfPill(selectedApp);
     HelixPlayTogetherGameWillStart(selectedApp);   // before the bar: hosting or joining shows the bar
     HelixStartGameBar(selectedApp);
+    NSString *donorStatus = helixRAMDonorStatusText();
+    if (donorStatus.length) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            helixShowPill(donorStatus, @"memorychip.fill", UIColor.systemBlueColor);
+        });
+    }
     // Built-in JIT: start Helix's helper as the debugger and wait for it to attach.
     return helixStartBuiltInJIT();
 }
