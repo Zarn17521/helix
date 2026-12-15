@@ -35,25 +35,47 @@ jobs:
       - name: Test Helix Core
         run: swift test --package-path Helix/Core
 
-      - name: Archive Helix
+      # SideStore performs final signing on-device. Do not attempt to sign this
+      # archive with the repository's placeholder DEVELOPMENT_TEAM value.
+      - name: Archive Helix for SideStore signing
         run: |
           set -o pipefail
           rm -rf archive.xcarchive
           xcodebuild archive \
             -project LiveContainer.xcodeproj -scheme LiveContainer \
             -archivePath archive.xcarchive -sdk iphoneos -arch arm64 -configuration Release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             "OTHER_CFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
             "OTHER_CPLUSPLUSFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
             "OTHER_SWIFT_FLAGS=\$(inherited) -file-prefix-map $GITHUB_WORKSPACE=/src -file-prefix-map $HOME=/home" \
             DEBUG_INFORMATION_FORMAT=dwarf
 
-      - name: Verify embedded App Group entitlement
+      - name: Verify app and extension bundle identifiers
         run: |
           set -euo pipefail
           APP_PATH="$(find archive.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)"
           test -n "$APP_PATH"
-          codesign -d --entitlements - "$APP_PATH" 2>&1 | tee /tmp/helix-entitlements.plist
-          grep -q "group.com.SideStore.SideStore" /tmp/helix-entitlements.plist || { echo "Missing SideStore App Group entitlement; refusing to package."; exit 1; }
+          PARENT_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
+          echo "Parent bundle ID: $PARENT_ID"
+          EXTENSION_COUNT=0
+          while IFS= read -r -d '' EXTENSION_PATH; do
+            EXTENSION_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXTENSION_PATH/Info.plist")
+            echo "Extension: $EXTENSION_PATH"
+            echo "Bundle ID: $EXTENSION_ID"
+            case "$EXTENSION_ID" in
+              "$PARENT_ID".*) ;;
+              *)
+                echo "Invalid extension bundle ID: $EXTENSION_ID (expected prefix: $PARENT_ID.)"
+                exit 1
+                ;;
+            esac
+            EXTENSION_COUNT=$((EXTENSION_COUNT + 1))
+          done < <(find "$APP_PATH/PlugIns" -maxdepth 1 -type d -name '*.appex' -print0 2>/dev/null || true)
+          if [ "$EXTENSION_COUNT" -eq 0 ]; then
+            echo "No embedded app extensions found; refusing to package."
+            exit 1
+          fi
+          echo "Verified $EXTENSION_COUNT extension bundle identifiers."
 
       - name: Package IPA
         run: |
