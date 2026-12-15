@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: helix-ram-donor-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: Test and build Helix (RAM Donor)
@@ -45,7 +41,7 @@ jobs:
           rm -rf archive.xcarchive
           xcodebuild archive \
             -project LiveContainer.xcodeproj -scheme LiveContainer \
-            -archivePath archive -sdk iphoneos -arch arm64 -configuration Release \
+            -archivePath archive.xcarchive -sdk iphoneos -arch arm64 -configuration Release \
             CODE_SIGNING_ALLOWED=NO \
             "OTHER_CFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
             "OTHER_CPLUSPLUSFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
