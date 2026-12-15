@@ -1,0 +1,68 @@
+name: Helix RAM Donor CI
+
+on:
+  push:
+    branches:
+      - feature/ram-donor-integration
+  pull_request:
+    branches:
+      - helix-3
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build Helix (RAM Donor)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Helix
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Fetch dependencies
+        run: bash .github/prepare_dependencies.sh
+
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode_*.app | sort -V | tail -1 | xargs -I{} sudo xcode-select -s {}/Contents/Developer
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Test Helix Core
+        run: swift test --package-path Helix/Core
+
+      - name: Archive Helix
+        run: |
+          set -o pipefail
+          rm -rf archive.xcarchive
+          xcodebuild archive \
+            -project LiveContainer.xcodeproj -scheme LiveContainer \
+            -archivePath archive.xcarchive -sdk iphoneos -arch arm64 -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            "OTHER_CFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
+            "OTHER_CPLUSPLUSFLAGS=\$(inherited) -ffile-prefix-map=$GITHUB_WORKSPACE=/src -ffile-prefix-map=$HOME=/home" \
+            "OTHER_SWIFT_FLAGS=\$(inherited) -file-prefix-map $GITHUB_WORKSPACE=/src -file-prefix-map $HOME=/home" \
+            DEBUG_INFORMATION_FORMAT=dwarf
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find archive.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$APP_PATH"
+          rm -rf Payload Helix-RAM-Donor-CI.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          /usr/bin/zip -qry Helix-RAM-Donor-CI.ipa Payload -x "._*" -x ".DS_Store"
+          ls -lh Helix-RAM-Donor-CI.ipa
+
+      - name: Upload CI IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Helix-RAM-Donor-CI-${{ github.run_number }}
+          path: Helix-RAM-Donor-CI.ipa
+          if-no-files-found: error
+          retention-days: 7

@@ -17,6 +17,9 @@
 #import "../../LiveContainer/FoundationPrivate.h"
 #import "LCSharedUtils+Helix.h"
 #import "HelixGameBar.h"
+#include <errno.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #import "HelixPlayTogetherCore.h"
 #import "../../LiveContainer/UIKitPrivate.h"
 #import "../../LiveContainer/utils.h"
@@ -109,6 +112,51 @@ static NSString *helixGameName(void) {
 static void helixShowJITBubble(void) {
     NSString *name = helixGameName();
     helixShowPill(name.length ? [NSString stringWithFormat:@"%@ · JIT on", name] : @"JIT on", @"bolt.fill", UIColor.systemYellowColor);
+}
+
+// The game process maps the shared backing itself so both normal (host-process) and
+// LiveProcess launch modes get the same runtime view. Pages are faulted in only when used.
+static int helixDonorFD = -1;
+static void *helixDonorBase = NULL;
+static size_t helixDonorLength = 0;
+
+static BOOL helixMapRAMDonorPool(void) {
+    if (!lcAppGroupPath.length) return NO;
+    NSString *directory = [lcAppGroupPath stringByAppendingPathComponent:@"RAMDonor"];
+    NSData *data = [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"provider.json"]];
+    if (!data) return NO;
+    NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![state isKindOfClass:NSDictionary.class] || ![state[@"enabled"] boolValue]) return NO;
+    NSString *poolFile = [state[@"poolFile"] isKindOfClass:NSString.class] ? state[@"poolFile"] : @"pool.bin";
+    NSString *poolPath = [directory stringByAppendingPathComponent:poolFile];
+    int descriptor = open(poolPath.fileSystemRepresentation, O_RDWR);
+    if (descriptor < 0) return NO;
+    struct stat info;
+    if (fstat(descriptor, &info) != 0 || info.st_size <= 0) {
+        close(descriptor);
+        return NO;
+    }
+    size_t length = (size_t)info.st_size;
+    void *region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
+    if (region == MAP_FAILED) {
+        close(descriptor);
+        return NO;
+    }
+    if (helixDonorBase && helixDonorLength) munmap(helixDonorBase, helixDonorLength);
+    if (helixDonorFD >= 0) close(helixDonorFD);
+    helixDonorBase = region;
+    helixDonorLength = length;
+    helixDonorFD = descriptor;
+    return YES;
+}
+
+void *HelixRAMDonorPoolBase(void) { return helixDonorBase; }
+size_t HelixRAMDonorPoolSize(void) { return helixDonorLength; }
+
+static NSString *helixRAMDonorStatusText(void) {
+    if (!helixDonorBase || helixDonorLength == 0) return nil;
+    return [NSString stringWithFormat:@"RAM Donor · %lu MB mapped shared pool",
+            (unsigned long)(helixDonorLength / (1024 * 1024))];
 }
 
 
@@ -1002,6 +1050,13 @@ NSString *HelixGameWillStart(NSString *selectedApp, NSString *selectedContainer,
     helixStartPerfPill(selectedApp);
     HelixPlayTogetherGameWillStart(selectedApp);   // before the bar: hosting or joining shows the bar
     HelixStartGameBar(selectedApp);
+    (void)helixMapRAMDonorPool();
+    NSString *donorStatus = helixRAMDonorStatusText();
+    if (donorStatus.length) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            helixShowPill(donorStatus, @"memorychip.fill", UIColor.systemBlueColor);
+        });
+    }
     // Built-in JIT: start Helix's helper as the debugger and wait for it to attach.
     return helixStartBuiltInJIT();
 }
