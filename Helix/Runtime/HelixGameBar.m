@@ -12,6 +12,7 @@
 //
 
 #import "HelixGameBar.h"
+#import "HelixGameRuntime.h"
 #import <dlfcn.h>
 #import "HelixPlayTogetherCore.h"
 #import "LCSharedUtils+Helix.h"
@@ -293,6 +294,7 @@ static void helixBarRefresh(void) {
     helixBarStyleButton(@"sound", muted, muted ? @"speaker.slash.fill" : @"speaker.wave.2.fill");
     HelixPlayState play = HelixPlayTogether.shared.state;
     helixBarStyleButton(@"play", play == HelixPlayStateHosting || play == HelixPlayStateJoined, nil);
+    helixBarStyleButton(@"ram", HelixRAMDonorPoolSize() > 0, nil);
 }
 
 static void helixBarToastShow(NSString *text) {
@@ -1121,13 +1123,14 @@ static void helixBarBuild(void) {
     helixBarButton(@"shot", @"camera.fill");
     helixBarButton(@"home", @"house.fill");
     helixBarButton(@"play", @"person.2.fill");
+    helixBarButton(@"ram", @"memorychip.fill");
     helixBarButton(@"picture", @"aspectratio");
     // Buttons switched off in Helix (Settings → In game → Customise Helix bar). The bit for each button is
     // its place in `all`; Play Together came later, so it has the last bit but sits before Home.
     NSInteger hidden = [HelixBarPref(@"helix.gameBar.hidden") integerValue];
     NSMutableArray *order = [NSMutableArray array];
-    NSArray *all = @[@"fps", @"jit", @"awake", @"sound", @"shot", @"home", @"play"];
-    for (NSNumber *i in @[@0, @1, @2, @3, @4, @6, @5]) if (!(hidden & (1 << i.integerValue))) [order addObject:all[i.integerValue]];
+    NSArray *all = @[@"fps", @"jit", @"awake", @"sound", @"shot", @"home", @"play", @"ram"];
+    for (NSNumber *i in @[@0, @1, @2, @3, @4, @6, @5, @7]) if (!(hidden & (1 << i.integerValue))) [order addObject:all[i.integerValue]];
     helixBarOrder = order;
     UIView *divider = [UIView new];
     divider.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
@@ -1212,6 +1215,13 @@ static void helixBarBuild(void) {
         if (helixBarViewerPicture) helixBarViewerPicture();
     });
     helixBarAddTarget(helixBarTargets, helixBarButtons[@"play"], ^{ helixBarShowPlaySheet(YES); });
+    helixBarAddTarget(helixBarTargets, helixBarButtons[@"ram"], ^{
+        size_t bytes = HelixRAMDonorPoolSize();
+        NSString *message = bytes > 0
+            ? [NSString stringWithFormat:@"RAM Donor · %lu MB mapped", (unsigned long)(bytes / (1024 * 1024))]
+            : @"RAM Donor unavailable";
+        helixBarToastShow(message);
+    });
 }
 
 static UIWindow *helixBarForegroundWindow(void) {
