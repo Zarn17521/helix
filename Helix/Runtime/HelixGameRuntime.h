@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#include <stddef.h>
 
 /// Just before the game starts: records which game is running, starts the performance overlay if
 /// it's on for this game, and starts built-in JIT if Helix asked for it. Returns an error to show
